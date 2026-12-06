@@ -1,5 +1,5 @@
-# Stage 1: Clean source & tooling shell (can be tagged and published independently)
-FROM mcr.microsoft.com/dotnet/sdk:11.0-resolute as source
+# Stage 1: Clean source & tooling shell (can be tagged, published, and run as a migration generator CLI)
+FROM mcr.microsoft.com/dotnet/sdk:11.0-resolute AS source
 
 WORKDIR /app
 
@@ -8,6 +8,8 @@ COPY src/ ./src/
 COPY scripts/ ./scripts/
 
 RUN dotnet tool restore
+
+ENTRYPOINT ["pwsh", "-NoLogo", "-NoProfile", "-File", "/app/scripts/add-migration.ps1"]
 
 # Stage 2a (Local Dev): Bind-mount local repos and build from MigrationProjects
 FROM source AS dev
