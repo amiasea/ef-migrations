@@ -1,0 +1,25 @@
+# Build outputs and caches
+**/bin/
+**/obj/
+artifacts/
+out/
+
+# IDE and OS metadata
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+.DS_Store
+Thumbs.db
+
+# Git and CI
+.git/
+.gitignore
+.github/
+
+# Prevent accidental credential leaks into Stage 1 (mounted via BuildKit secret in Stage 2)
+nuget.config
+NuGet.Config
+*.env
+.env*

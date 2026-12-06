@@ -1,0 +1,95 @@
+param(
+    [ValidateSet("Debug", "Release")]
+    [string]$Configuration = "Debug",
+
+    [string]$ContextFilter = ".*"
+)
+
+$ErrorActionPreference = "Stop"
+
+$MigrationRoot = Split-Path -Parent $PSScriptRoot
+$AggregatorProject = Join-Path $MigrationRoot "src/Amiasea.EntityFrameworkCore.Migrations/Amiasea.EntityFrameworkCore.Migrations.csproj"
+$BundleDirectory = Join-Path $MigrationRoot "artifacts/bundles"
+
+Push-Location $MigrationRoot
+
+try {
+    dotnet tool restore
+    if ($LASTEXITCODE -ne 0) {
+        throw "Failed to restore .NET tools."
+    }
+
+    if (-not (Test-Path $AggregatorProject)) {
+        throw "Aggregator project not found: $AggregatorProject"
+    }
+
+    Write-Host "Building aggregator project: $AggregatorProject ($Configuration)"
+    dotnet build $AggregatorProject --configuration $Configuration
+    if ($LASTEXITCODE -ne 0) {
+        throw "Build failed: $AggregatorProject"
+    }
+
+    # Discover all DbContext types referenced by the aggregator
+    $rawJson = dotnet ef dbcontext list `
+        --project $AggregatorProject `
+        --configuration $Configuration `
+        --no-build `
+        --json
+
+    if ($LASTEXITCODE -ne 0) {
+        throw "Failed to list DbContext types."
+    }
+
+    # Strip any non-JSON EF banner lines before parsing
+    $jsonStart = ($rawJson | Select-String -Pattern '^\s*\[' | Select-Object -First 1).LineNumber
+    $contexts = @(
+        ($rawJson | Select-Object -Skip ($jsonStart - 1) | Out-String | ConvertFrom-Json) |
+        Where-Object { $_.fullName -match $ContextFilter }
+    )
+
+    if ($contexts.Count -eq 0) {
+        throw "No DbContext types matched filter '$ContextFilter'."
+    }
+
+    if (Test-Path $BundleDirectory) {
+        Remove-Item $BundleDirectory -Recurse -Force
+    }
+
+    New-Item -ItemType Directory -Force -Path $BundleDirectory | Out-Null
+
+    foreach ($context in $contexts) {
+        $fullName = $context.fullName
+        $name = $context.name
+
+        Write-Host "Processing DbContext: $fullName"
+
+        dotnet ef migrations has-pending-model-changes `
+            --project $AggregatorProject `
+            --context $fullName `
+            --configuration $Configuration `
+            --no-build
+
+        if ($LASTEXITCODE -ne 0) {
+            throw "Migration model check failed: $fullName"
+        }
+
+        $output = Join-Path $BundleDirectory $name
+
+        dotnet ef migrations bundle `
+            --project $AggregatorProject `
+            --context $fullName `
+            --output $output `
+            --configuration $Configuration `
+            --no-build `
+            --self-contained `
+            --target-runtime linux-x64 `
+            --verbose
+
+        if ($LASTEXITCODE -ne 0) {
+            throw "Migration bundle failed: $fullName"
+        }
+    }
+}
+finally {
+    Pop-Location
+}
