@@ -12,7 +12,7 @@ permissions:
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_NAME: fluent/amiasea-ef-migrations
+  IMAGE_NAME: amiasea/ef-migrations
 
 jobs:
   publish-source-image:
