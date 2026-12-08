@@ -26,14 +26,13 @@ RUN --mount=type=bind,from=external,target=/external,readonly \
 
 ENTRYPOINT ["pwsh", "-NoLogo", "-NoProfile", "-File", "/app/scripts/run-bundles.ps1"]
 
-# Stage 2b (Release): Mount nuget.config secret and build from MigrationPackages
+# Stage 2b (Release): Build from MigrationPackages
 FROM source AS release
 
 ARG MigrationPackages=""
 ENV MigrationPackages=${MigrationPackages}
 
-RUN --mount=type=secret,id=nuget_config,target=/app/nuget.config \
-    pwsh -NoLogo -NoProfile -File /app/scripts/build-bundles.ps1 -Configuration Release && \
+RUN pwsh -NoLogo -NoProfile -File /app/scripts/build-bundles.ps1 -Configuration Release && \
     chmod +x /app/artifacts/bundles/* && \
     mkdir -p /app/bundles && \
     mv /app/artifacts/bundles/* /app/bundles/ && \

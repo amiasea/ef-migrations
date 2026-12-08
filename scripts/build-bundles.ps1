@@ -2,7 +2,9 @@ param(
     [ValidateSet("Debug", "Release")]
     [string]$Configuration = "Debug",
 
-    [string]$ContextFilter = ".*"
+    [string]$ContextFilter = ".*",
+
+    [string]$NuGetConfig = "/run/config/NuGet.Config"
 )
 
 $ErrorActionPreference = "Stop"
@@ -11,10 +13,19 @@ $MigrationRoot = Split-Path -Parent $PSScriptRoot
 $AggregatorProject = Join-Path $MigrationRoot "src/Amiasea.EntityFrameworkCore.Migrations/Amiasea.EntityFrameworkCore.Migrations.csproj"
 $BundleDirectory = Join-Path $MigrationRoot "artifacts/bundles"
 
+Write-Host "=== Amiasea EF Core Migrations Build Bundles Starting ==="
+Write-Host "Configuration: $Configuration"
+Write-Host "Mounted NuGet Config Exists ($NuGetConfig): $(Test-Path $NuGetConfig)"
+
+$restoreArgs = @()
+if (Test-Path $NuGetConfig) {
+    $restoreArgs += @("--configfile", $NuGetConfig)
+}
+
 Push-Location $MigrationRoot
 
 try {
-    dotnet tool restore
+    dotnet tool restore @restoreArgs
     if ($LASTEXITCODE -ne 0) {
         throw "Failed to restore .NET tools."
     }
@@ -23,8 +34,14 @@ try {
         throw "Aggregator project not found: $AggregatorProject"
     }
 
+    Write-Host "Restoring aggregator project: $AggregatorProject ($Configuration)"
+    dotnet restore $AggregatorProject @restoreArgs -p:Configuration=$Configuration
+    if ($LASTEXITCODE -ne 0) {
+        throw "Restore failed: $AggregatorProject"
+    }
+
     Write-Host "Building aggregator project: $AggregatorProject ($Configuration)"
-    dotnet build $AggregatorProject --configuration $Configuration
+    dotnet build $AggregatorProject --configuration $Configuration --no-restore
     if ($LASTEXITCODE -ne 0) {
         throw "Build failed: $AggregatorProject"
     }
