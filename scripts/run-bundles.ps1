@@ -6,10 +6,14 @@ if ([string]::IsNullOrWhiteSpace($connectionString)) {
     throw "SQL_CONNECTION_STRING is required."
 }
 
-$bundlesPath = "/app/bundles"
-
-if (-not (Test-Path $bundlesPath)) {
-    throw "Bundles directory not found: $bundlesPath"
+$bundlesPath = if (Test-Path "/app/bundles") {
+    "/app/bundles"
+}
+elseif (Test-Path "/app/artifacts/bundles") {
+    "/app/artifacts/bundles"
+}
+else {
+    throw "Bundles directory not found in /app/bundles or /app/artifacts/bundles."
 }
 
 $bundles = @(
@@ -55,4 +59,3 @@ foreach ($entry in $processes) {
 
 if ($failed.Count -gt 0) {
     throw "Failed migration bundle(s): $($failed -join ', ')"
-}

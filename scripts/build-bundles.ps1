@@ -22,6 +22,25 @@ if (Test-Path $NuGetConfig) {
     $restoreArgs += @("--configfile", $NuGetConfig)
 }
 
+$msbuildProps = @(
+    "-p:Configuration=$Configuration"
+)
+
+if ($Configuration -eq "Debug") {
+    if ([string]::IsNullOrWhiteSpace($env:MigrationProjects)) {
+        throw "MigrationProjects must be supplied when Configuration is Debug."
+    }
+    Write-Host "MigrationProjects: '$env:MigrationProjects'"
+    $msbuildProps += "-p:MigrationProjects=$env:MigrationProjects"
+}
+elseif ($Configuration -eq "Release") {
+    if ([string]::IsNullOrWhiteSpace($env:MigrationPackages)) {
+        throw "MigrationPackages must be supplied when Configuration is Release."
+    }
+    Write-Host "MigrationPackages: '$env:MigrationPackages'"
+    $msbuildProps += "-p:MigrationPackages=$env:MigrationPackages"
+}
+
 Push-Location $MigrationRoot
 
 try {
@@ -35,13 +54,13 @@ try {
     }
 
     Write-Host "Restoring aggregator project: $AggregatorProject ($Configuration)"
-    dotnet restore $AggregatorProject @restoreArgs -p:Configuration=$Configuration
+    dotnet restore $AggregatorProject @restoreArgs @msbuildProps
     if ($LASTEXITCODE -ne 0) {
         throw "Restore failed: $AggregatorProject"
     }
 
     Write-Host "Building aggregator project: $AggregatorProject ($Configuration)"
-    dotnet build $AggregatorProject --configuration $Configuration --no-restore
+    dotnet build $AggregatorProject --no-restore @msbuildProps
     if ($LASTEXITCODE -ne 0) {
         throw "Build failed: $AggregatorProject"
     }

@@ -7,9 +7,18 @@
     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
   </PropertyGroup>
 
-  <ItemGroup Condition="'$(MigrationProjects)' != ''">
+  <ItemGroup Condition="'$(MigrationProjects)' != '' And '$(Configuration)' == 'Debug'">
     <ProjectReference Include="$(MigrationProjects)" />
   </ItemGroup>
+
+  <Target Name="InjectMigrationPackages"
+          BeforeTargets="CollectPackageReferences"
+          Condition="'$(MigrationPackages)' != '' And '$(Configuration)' == 'Release'">
+    <ItemGroup>
+      <_RawMigrationPkg Include="$(MigrationPackages)" />
+      <PackageReference Include="$([System.String]::Copy('%(_RawMigrationPkg.Identity)').Split('=').GetValue(0))" Version="$([System.String]::Copy('%(_RawMigrationPkg.Identity)').Split('=').GetValue(1))" />
+    </ItemGroup>
+  </Target>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="11.0.0" />
