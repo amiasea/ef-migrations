@@ -1,15 +1,14 @@
-# Stage 1: Clean source & tooling shell (can be tagged, published, and run as a migration generator CLI)
+# Stage 1: Clean tooling shell (published as -source and used as base for dev/release builds)
 FROM mcr.microsoft.com/dotnet/sdk:11.0-resolute AS source
 
 WORKDIR /app
 
 COPY .config/ ./.config/
-COPY src/ ./src/
 COPY scripts/ ./scripts/
 
 RUN dotnet tool restore
 
-ENTRYPOINT ["pwsh", "-NoLogo", "-NoProfile", "-File", "/app/scripts/add-migration.ps1"]
+ENTRYPOINT ["pwsh", "-NoLogo", "-NoProfile"]
 
 # Stage 2a (Local Dev): Bind-mount local repos and build from MigrationProjects
 FROM source AS dev
@@ -22,7 +21,7 @@ RUN --mount=type=bind,from=external,target=/external,readonly \
     chmod +x /app/artifacts/bundles/* && \
     mkdir -p /app/bundles && \
     mv /app/artifacts/bundles/* /app/bundles/ && \
-    rm -rf /app/artifacts /app/src/Amiasea.EntityFrameworkCore.Migrations/bin /app/src/Amiasea.EntityFrameworkCore.Migrations/obj
+    rm -rf /app/artifacts
 
 ENTRYPOINT ["pwsh", "-NoLogo", "-NoProfile", "-File", "/app/scripts/run-bundles.ps1"]
 
@@ -36,6 +35,6 @@ RUN pwsh -NoLogo -NoProfile -File /app/scripts/build-bundles.ps1 -Configuration 
     chmod +x /app/artifacts/bundles/* && \
     mkdir -p /app/bundles && \
     mv /app/artifacts/bundles/* /app/bundles/ && \
-    rm -rf /app/artifacts /app/src/Amiasea.EntityFrameworkCore.Migrations/bin /app/src/Amiasea.EntityFrameworkCore.Migrations/obj
+    rm -rf /app/artifacts
 
 ENTRYPOINT ["pwsh", "-NoLogo", "-NoProfile", "-File", "/app/scripts/run-bundles.ps1"]
