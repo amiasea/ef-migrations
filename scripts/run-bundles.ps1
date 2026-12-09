@@ -59,3 +59,4 @@ foreach ($entry in $processes) {
 
 if ($failed.Count -gt 0) {
     throw "Failed migration bundle(s): $($failed -join ', ')"
+}
