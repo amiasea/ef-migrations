@@ -31,13 +31,14 @@ $processes = foreach ($bundle in $bundles) {
     # Ensure executable permission on Linux
     chmod +x $bundle.FullName
 
+    $psi = [System.Diagnostics.ProcessStartInfo]::new($bundle.FullName)
+    $psi.ArgumentList.Add("--connection")
+    $psi.ArgumentList.Add($connectionString)
+    $psi.UseShellExecute = $false
+
     [PSCustomObject]@{
         Name    = $bundle.Name
-        Process = Start-Process `
-            -FilePath $bundle.FullName `
-            -ArgumentList @("--connection", $connectionString) `
-            -NoNewWindow `
-            -PassThru
+        Process = [System.Diagnostics.Process]::Start($psi)
     }
 }
 
