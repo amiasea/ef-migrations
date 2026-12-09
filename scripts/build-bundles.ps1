@@ -76,6 +76,9 @@ try {
         throw "Failed to list DbContext types."
     }
 
+    Write-Host "DbContext discovery output:"
+    $rawJson | ForEach-Object { Write-Host $_ }
+
     # Strip any non-JSON EF banner lines before parsing
     $jsonStart = ($rawJson | Select-String -Pattern '^\s*\[' | Select-Object -First 1).LineNumber
     $contexts = @(
