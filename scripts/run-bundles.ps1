@@ -1,19 +1,46 @@
+param(
+    [ValidateSet("Debug", "Release")]
+    [string]$Configuration
+)
+
 $ErrorActionPreference = "Stop"
 
 $connectionString = $env:SQL_CONNECTION_STRING
-
 if ([string]::IsNullOrWhiteSpace($connectionString)) {
     throw "SQL_CONNECTION_STRING is required."
 }
 
-$bundlesPath = if (Test-Path "/app/bundles") {
-    "/app/bundles"
+$hasProjects = -not [string]::IsNullOrWhiteSpace($env:MigrationProjects)
+$hasPackages = -not [string]::IsNullOrWhiteSpace($env:MigrationPackages)
+
+if ($hasProjects -and $hasPackages) {
+    throw "MigrationProjects and MigrationPackages cannot both be set."
 }
-elseif (Test-Path "/app/artifacts/bundles") {
-    "/app/artifacts/bundles"
+
+# Infer Configuration if not passed via CLI or $env:Configuration
+if ([string]::IsNullOrWhiteSpace($Configuration)) {
+    if (-not [string]::IsNullOrWhiteSpace($env:Configuration)) {
+        $Configuration = $env:Configuration
+    }
+    elseif ($hasProjects) {
+        $Configuration = "Debug"
+    }
+    elseif ($hasPackages) {
+        $Configuration = "Release"
+    }
+    else {
+        throw "Either MigrationProjects or MigrationPackages must be set."
+    }
 }
-else {
-    throw "Bundles directory not found in /app/bundles or /app/artifacts/bundles."
+
+& "$PSScriptRoot/build-bundles.ps1" -Configuration $Configuration
+if ($null -ne $LASTEXITCODE -and $LASTEXITCODE -ne 0) {
+    throw "build-bundles.ps1 failed with exit code $LASTEXITCODE."
+}
+
+$bundlesPath = "/app/artifacts/bundles"
+if (-not (Test-Path $bundlesPath)) {
+    throw "Bundles directory not found at $bundlesPath."
 }
 
 $bundles = @(
@@ -28,7 +55,6 @@ if ($bundles.Count -eq 0) {
 $processes = foreach ($bundle in $bundles) {
     Write-Host "Starting migration bundle: $($bundle.Name)"
 
-    # Ensure executable permission on Linux
     chmod +x $bundle.FullName
 
     $psi = [System.Diagnostics.ProcessStartInfo]::new($bundle.FullName)
@@ -50,7 +76,7 @@ foreach ($entry in $processes) {
     $entry.Process.Dispose()
 
     if ($exitCode -ne 0) {
-        Write-Error "Migration bundle '$($entry.Name)' failed with exit code $exitCode."
+        Write-Error "Migration bundle '$($entry.Name)' failed with exit code $exitCode." -ErrorAction Continue
         $failed += $entry.Name
     }
     else {
