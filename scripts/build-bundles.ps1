@@ -26,8 +26,6 @@ function Invoke-BundleGeneration {
         [Parameter(Mandatory = $true)]
         [string]$ProjectPath,
 
-        [string]$AssemblyPath,
-
         [Parameter(Mandatory = $true)]
         [string]$BuildConfiguration,
 
@@ -39,9 +37,6 @@ function Invoke-BundleGeneration {
     )
 
     $efTargetArgs = @("--project", $ProjectPath)
-    if (-not [string]::IsNullOrWhiteSpace($AssemblyPath)) {
-        $efTargetArgs += @("--assembly", $AssemblyPath)
-    }
 
     $rawJson = dotnet ef dbcontext list `
         @efTargetArgs `
@@ -82,7 +77,7 @@ function Invoke-BundleGeneration {
             throw "Migration model check failed: $fullName"
         }
 
-        $output = Join-Path $OutputDir $name
+        $output = Join-Path $OutputDir "$name.bundle"
 
         dotnet ef migrations bundle `
             @efTargetArgs `
@@ -105,11 +100,6 @@ function Invoke-BundleGeneration {
 Push-Location $MigrationRoot
 
 try {
-    dotnet tool restore @restoreArgs
-    if ($LASTEXITCODE -ne 0) {
-        throw "Failed to restore .NET tools."
-    }
-
     if (Test-Path $BundleDirectory) {
         Remove-Item $BundleDirectory -Recurse -Force
     }
@@ -124,6 +114,11 @@ try {
 
         Write-Host "MigrationProjects: '$env:MigrationProjects'"
         $projects = @($env:MigrationProjects -split ';' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+
+        dotnet tool restore @restoreArgs
+        if ($LASTEXITCODE -ne 0) {
+            throw "Failed to restore .NET tools."
+        }
 
         foreach ($project in $projects) {
             $projectPath = $project.Trim()
@@ -164,6 +159,19 @@ try {
         New-Item -ItemType Directory -Force -Path $tempRoot | Out-Null
 
         try {
+            $globalPackagesOutput = dotnet nuget locals global-packages --list
+            if ($LASTEXITCODE -ne 0) {
+                throw "Failed to locate the NuGet global packages directory."
+            }
+
+            $globalPackagesMatch = [regex]::Match(
+                ($globalPackagesOutput -join "`n"),
+                '(?m)^global-packages:\s*(.+)$')
+            if (-not $globalPackagesMatch.Success) {
+                throw "Could not parse the NuGet global packages directory."
+            }
+            $globalPackagesPath = $globalPackagesMatch.Groups[1].Value.Trim()
+
             foreach ($pkgSpec in $packages) {
                 $parts = $pkgSpec.Trim() -split '=', 2
                 if ($parts.Count -ne 2 -or [string]::IsNullOrWhiteSpace($parts[0]) -or [string]::IsNullOrWhiteSpace($parts[1])) {
@@ -172,51 +180,56 @@ try {
 
                 $packageId = $parts[0].Trim()
                 $packageVersion = $parts[1].Trim()
-                $harnessDir = Join-Path $tempRoot $packageId
-                New-Item -ItemType Directory -Force -Path $harnessDir | Out-Null
+                if ($packageId -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]*$') {
+                    throw "Invalid NuGet package ID in MigrationPackages entry '$pkgSpec'."
+                }
 
-                $harnessProj = Join-Path $harnessDir "MigrationPackageHarness.csproj"
+                $packageDir = Join-Path `
+                    (Join-Path $globalPackagesPath $packageId.ToLowerInvariant()) `
+                    $packageVersion.ToLowerInvariant()
+                $packageBundleDir = Join-Path $packageDir "tools/ef-migrations"
+                $restoreDir = Join-Path $tempRoot $packageId
+                New-Item -ItemType Directory -Force -Path $restoreDir | Out-Null
+
+                $restoreProject = Join-Path $restoreDir "MigrationPackageRestore.csproj"
+                $packageIdXml = [System.Security.SecurityElement]::Escape($packageId)
+                $packageVersionXml = [System.Security.SecurityElement]::Escape($packageVersion)
                 @"
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
-    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="$packageId" Version="$packageVersion" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="11.0.0" />
+    <PackageReference Include="$packageIdXml" Version="$packageVersionXml" />
   </ItemGroup>
 </Project>
-"@ | Set-Content -Path $harnessProj -Encoding UTF8
+"@ | Set-Content -Path $restoreProject -Encoding UTF8
 
-                Write-Host "Restoring migration package harness: $packageId ($packageVersion)"
-                dotnet restore $harnessProj @restoreArgs
+                Write-Host "Restoring migration bundle package: $packageId ($packageVersion)"
+                dotnet restore $restoreProject @restoreArgs
                 if ($LASTEXITCODE -ne 0) {
                     throw "Restore failed for package: $packageId ($packageVersion)"
                 }
 
-                Write-Host "Building migration package harness: $packageId ($packageVersion)"
-                dotnet build $harnessProj --configuration $Configuration --no-restore
-                if ($LASTEXITCODE -ne 0) {
-                    throw "Build failed for package: $packageId ($packageVersion)"
+                if (-not (Test-Path $packageBundleDir)) {
+                    throw "Migration bundle files not found in package '$packageId' ($packageVersion): $packageBundleDir"
                 }
 
-                $pkgAssemblyPath = Join-Path $harnessDir "bin/$Configuration/net11.0/$packageId.dll"
-                if (-not (Test-Path $pkgAssemblyPath)) {
-                    throw "Expected migration package assembly not found at: $pkgAssemblyPath"
+                $packageBundles = @(
+                    Get-ChildItem -Path $packageBundleDir -Filter "*.bundle" -File -Recurse |
+                        Sort-Object FullName
+                )
+                if ($packageBundles.Count -eq 0) {
+                    throw "Migration package '$packageId' ($packageVersion) contains no .bundle files."
                 }
 
-                $matched = Invoke-BundleGeneration `
-                    -ProjectPath $harnessProj `
-                    -AssemblyPath $pkgAssemblyPath `
-                    -BuildConfiguration $Configuration `
-                    -Filter $ContextFilter `
-                    -OutputDir $BundleDirectory
-
-                $totalMatchedContexts += $matched
+                foreach ($bundle in $packageBundles) {
+                    $destination = Join-Path $BundleDirectory "$packageId-$($bundle.BaseName).bundle"
+                    Copy-Item -LiteralPath $bundle.FullName -Destination $destination -Force
+                    $totalMatchedContexts++
+                    Write-Host "Staged migration bundle: $destination"
+                }
             }
         }
         finally {

@@ -44,7 +44,7 @@ if (-not (Test-Path $bundlesPath)) {
 }
 
 $bundles = @(
-    Get-ChildItem -Path $bundlesPath -File |
+    Get-ChildItem -Path $bundlesPath -Filter "*.bundle" -File |
         Sort-Object Name
 )
 
