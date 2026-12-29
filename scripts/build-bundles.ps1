@@ -48,9 +48,6 @@ function Invoke-BundleGeneration {
         throw "Failed to list DbContext types for '$ProjectPath'."
     }
 
-    Write-Host "DbContext discovery output for '$ProjectPath':"
-    $rawJson | ForEach-Object { Write-Host $_ }
-
     $jsonStartLine = $rawJson | Select-String -Pattern '^\s*\[' | Select-Object -First 1
     if ($null -eq $jsonStartLine) {
         return 0
@@ -86,8 +83,7 @@ function Invoke-BundleGeneration {
             --configuration $BuildConfiguration `
             --no-build `
             --self-contained `
-            --target-runtime linux-x64 `
-            --verbose
+            --target-runtime linux-x64
 
         if ($LASTEXITCODE -ne 0) {
             throw "Migration bundle failed: $fullName"
@@ -115,7 +111,7 @@ try {
         Write-Host "MigrationProjects: '$env:MigrationProjects'"
         $projects = @($env:MigrationProjects -split ';' | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
 
-        dotnet tool restore @restoreArgs
+        dotnet tool restore @restoreArgs --verbosity quiet
         if ($LASTEXITCODE -ne 0) {
             throw "Failed to restore .NET tools."
         }
@@ -127,13 +123,13 @@ try {
             }
 
             Write-Host "Restoring migration project: $projectPath ($Configuration)"
-            dotnet restore $projectPath @restoreArgs
+            dotnet restore $projectPath @restoreArgs --nologo --verbosity quiet
             if ($LASTEXITCODE -ne 0) {
                 throw "Restore failed: $projectPath"
             }
 
             Write-Host "Building migration project: $projectPath ($Configuration)"
-            dotnet build $projectPath --configuration $Configuration --no-restore
+            dotnet build $projectPath --configuration $Configuration --no-restore --nologo --verbosity quiet
             if ($LASTEXITCODE -ne 0) {
                 throw "Build failed: $projectPath"
             }
@@ -207,7 +203,7 @@ try {
 "@ | Set-Content -Path $restoreProject -Encoding UTF8
 
                 Write-Host "Restoring migration bundle package: $packageId ($packageVersion)"
-                dotnet restore $restoreProject @restoreArgs
+                dotnet restore $restoreProject @restoreArgs --nologo --verbosity quiet
                 if ($LASTEXITCODE -ne 0) {
                     throw "Restore failed for package: $packageId ($packageVersion)"
                 }

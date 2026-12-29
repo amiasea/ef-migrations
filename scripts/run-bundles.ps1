@@ -61,10 +61,15 @@ $processes = foreach ($bundle in $bundles) {
     $psi.ArgumentList.Add("--connection")
     $psi.ArgumentList.Add($connectionString)
     $psi.UseShellExecute = $false
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
 
+    $process = [System.Diagnostics.Process]::Start($psi)
     [PSCustomObject]@{
-        Name    = $bundle.Name
-        Process = [System.Diagnostics.Process]::Start($psi)
+        Name       = $bundle.Name
+        Process    = $process
+        OutputTask = $process.StandardOutput.ReadToEndAsync()
+        ErrorTask  = $process.StandardError.ReadToEndAsync()
     }
 }
 
@@ -73,9 +78,17 @@ $failed = @()
 foreach ($entry in $processes) {
     $entry.Process.WaitForExit()
     $exitCode = $entry.Process.ExitCode
+    $output = $entry.OutputTask.GetAwaiter().GetResult()
+    $errorOutput = $entry.ErrorTask.GetAwaiter().GetResult()
     $entry.Process.Dispose()
 
     if ($exitCode -ne 0) {
+        if (-not [string]::IsNullOrWhiteSpace($output)) {
+            Write-Host $output
+        }
+        if (-not [string]::IsNullOrWhiteSpace($errorOutput)) {
+            Write-Error $errorOutput -ErrorAction Continue
+        }
         Write-Error "Migration bundle '$($entry.Name)' failed with exit code $exitCode." -ErrorAction Continue
         $failed += $entry.Name
     }
