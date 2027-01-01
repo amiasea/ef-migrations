@@ -18,8 +18,5 @@ Thumbs.db
 .gitignore
 .github/
 
-# Prevent accidental credential leaks into Stage 1 (mounted via BuildKit secret in Stage 2)
-nuget.config
-NuGet.Config
 *.env
 .env*
