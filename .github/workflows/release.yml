@@ -35,6 +35,34 @@ jobs:
             exit 1
           fi
 
+      - name: Retrieve GitHub package token
+        env:
+          KEY_VAULT_NAME: ${{ vars.INSTITUTIVE_KEY_VAULT_NAME }}
+          KEY_VAULT_URI: ${{ vars.INSTITUTIVE_KEY_VAULT_URI }}
+          PAT_VERSIONLESS_ID: ${{ vars.AMIASEA_GITHUB_PAT_VERSIONLESS_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [[ -z "$PAT_VERSIONLESS_ID" ]]; then
+            echo "::error::AMIASEA_GITHUB_PAT_VERSIONLESS_ID is not configured."
+            exit 1
+          fi
+
+          if [[ "$PAT_VERSIONLESS_ID" == https://* ]]; then
+            GH_PAT=$(az keyvault secret show --id "$PAT_VERSIONLESS_ID" --query value -o tsv)
+          else
+            GH_PAT=$(az keyvault secret show --vault-name "$KEY_VAULT_NAME" --name "$PAT_VERSIONLESS_ID" --query value -o tsv)
+          fi
+
+          if [[ -z "$GH_PAT" ]]; then
+            echo "::error::Failed to retrieve GitHub PAT from Key Vault (${KEY_VAULT_URI})."
+            exit 1
+          fi
+
+          echo "::add-mask::$GH_PAT"
+          echo "NUGET_AUTH_TOKEN=$GH_PAT" >> "$GITHUB_ENV"
+
       - name: Extract SemVer metadata & tags
         id: meta
         uses: docker/metadata-action@v6
@@ -70,6 +98,7 @@ jobs:
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+          secrets: nuget_token=${{ env.NUGET_AUTH_TOKEN }}
 
       - name: Generate build provenance attestation
         uses: actions/attest@v4
