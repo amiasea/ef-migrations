@@ -35,6 +35,13 @@ jobs:
             exit 1
           fi
 
+      - name: Sign in to Azure via OIDC
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_ENTERPRISE_TAG_WILDCARD_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_INSTITUTIVE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_INSTITUTIVE_SUBSCRIPTION_ID }}
+
       - name: Retrieve GitHub package token
         env:
           KEY_VAULT_NAME: ${{ vars.INSTITUTIVE_KEY_VAULT_NAME }}
