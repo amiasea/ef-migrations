@@ -52,7 +52,10 @@ if ($bundles.Count -eq 0) {
     throw "No migration bundles found in $bundlesPath."
 }
 
-$processes = foreach ($bundle in $bundles) {
+$failed = @()
+
+# All bundles target the same database; serialize them so only one can create it.
+foreach ($bundle in $bundles) {
     Write-Host "Starting migration bundle: $($bundle.Name)"
 
     chmod +x $bundle.FullName
@@ -65,22 +68,13 @@ $processes = foreach ($bundle in $bundles) {
     $psi.RedirectStandardError = $true
 
     $process = [System.Diagnostics.Process]::Start($psi)
-    [PSCustomObject]@{
-        Name       = $bundle.Name
-        Process    = $process
-        OutputTask = $process.StandardOutput.ReadToEndAsync()
-        ErrorTask  = $process.StandardError.ReadToEndAsync()
-    }
-}
-
-$failed = @()
-
-foreach ($entry in $processes) {
-    $entry.Process.WaitForExit()
-    $exitCode = $entry.Process.ExitCode
-    $output = $entry.OutputTask.GetAwaiter().GetResult()
-    $errorOutput = $entry.ErrorTask.GetAwaiter().GetResult()
-    $entry.Process.Dispose()
+    $outputTask = $process.StandardOutput.ReadToEndAsync()
+    $errorTask = $process.StandardError.ReadToEndAsync()
+    $process.WaitForExit()
+    $exitCode = $process.ExitCode
+    $output = $outputTask.GetAwaiter().GetResult()
+    $errorOutput = $errorTask.GetAwaiter().GetResult()
+    $process.Dispose()
 
     if ($exitCode -ne 0) {
         if (-not [string]::IsNullOrWhiteSpace($output)) {
@@ -89,11 +83,11 @@ foreach ($entry in $processes) {
         if (-not [string]::IsNullOrWhiteSpace($errorOutput)) {
             Write-Error $errorOutput -ErrorAction Continue
         }
-        Write-Error "Migration bundle '$($entry.Name)' failed with exit code $exitCode." -ErrorAction Continue
-        $failed += $entry.Name
+        Write-Error "Migration bundle '$($bundle.Name)' failed with exit code $exitCode." -ErrorAction Continue
+        $failed += $bundle.Name
     }
     else {
-        Write-Host "Migration bundle '$($entry.Name)' completed successfully."
+        Write-Host "Migration bundle '$($bundle.Name)' completed successfully."
     }
 }
 
